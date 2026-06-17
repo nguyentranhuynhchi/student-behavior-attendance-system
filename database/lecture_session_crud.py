@@ -183,9 +183,11 @@ class LectureSessionRepository(BaseRepository):
                 """
                 SELECT ls.session_id, ls.course_code, ls.course_name,
                        ls.classroom_id, c.class_name,
-                       ls.lecture_date, ls.start_time, ls.end_time, ls.status
+                       ls.lecture_date, ls.start_time, ls.end_time, ls.status,
+                       ls.created_by, u.display_name AS teacher_name
                 FROM LectureSession ls
                 LEFT JOIN Classroom c ON ls.classroom_id = c.classroom_id
+                LEFT JOIN User u ON ls.created_by = u.user_id
                 ORDER BY ls.session_id DESC
                 """
             )
@@ -211,6 +213,8 @@ class LectureSessionRepository(BaseRepository):
             "start_time": row["start_time"],
             "end_time": row["end_time"],
             "status": row["status"],
+            "created_by": row["created_by"] if "created_by" in row.keys() else None,
+            "teacher_name": row["teacher_name"] if "teacher_name" in row.keys() else None,
         }
 
     @staticmethod

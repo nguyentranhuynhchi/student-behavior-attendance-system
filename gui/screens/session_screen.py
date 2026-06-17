@@ -10,6 +10,7 @@ class SessionScreen(ctk.CTkFrame):
         super().__init__(parent, fg_color="transparent")
         self.controller = SessionController()
         self.classroom_map = {}  # {"display_text": classroom_id}
+        self.current_user = None
         self.init_ui()
         
     def init_ui(self):
@@ -149,6 +150,10 @@ class SessionScreen(ctk.CTkFrame):
         self.cmb_classroom.configure(values=display_values)
         self.cmb_classroom.set(display_values[0])
 
+    def set_current_user(self, user):
+        """Nhận thông tin user đang đăng nhập"""
+        self.current_user = user
+
     def refresh_and_load_data(self):
         """Gọi lại khi chuyển tab vào màn hình này"""
         self.load_classrooms()
@@ -163,12 +168,18 @@ class SessionScreen(ctk.CTkFrame):
         selected_display = self.cmb_classroom.get()
         classroom_id = self.classroom_map.get(selected_display)
 
+        # Lấy user_id của GV đang đăng nhập
+        created_by = None
+        if self.current_user and isinstance(self.current_user, dict):
+            created_by = self.current_user.get("user_id")
+
         result = self.controller.save_lecture_session(
             course_name=course_name,
             lecture_date=lecture_date,
             start_time=start_time,
             end_time=end_time,
-            classroom_id=classroom_id
+            classroom_id=classroom_id,
+            created_by=created_by
         )
 
         if result["status"] == "success":

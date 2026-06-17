@@ -13,7 +13,7 @@ from gui.excel_attendance_exporter import (
 
 
 class SessionHistoryScreen(ctk.CTkFrame):
-    """Màn hình xem toàn bộ lịch sử buổi học cho Admin"""
+    """Màn hình xem toàn bộ lịch sử buổi học cho Admin — hiện rõ GV, lớp"""
 
     def __init__(self, parent):
         super().__init__(parent, fg_color="transparent")
@@ -32,7 +32,7 @@ class SessionHistoryScreen(ctk.CTkFrame):
             font=(FONT_FAMILY, 28, "bold"), text_color=THEME_COLORS["text_main"],
         ).pack(anchor="w")
         ctk.CTkLabel(
-            header, text="Xem toàn bộ lịch sử buổi học và điểm danh trong hệ thống",
+            header, text="Xem toàn bộ lịch sử buổi học, lớp học, giảng viên và điểm danh trong hệ thống",
             font=(FONT_FAMILY, 14), text_color=THEME_COLORS["text_muted"],
         ).pack(anchor="w", pady=(5, 0))
 
@@ -70,8 +70,27 @@ class SessionHistoryScreen(ctk.CTkFrame):
         ctk.CTkButton(
             toolbar, text="Làm mới", width=100, height=38,
             fg_color=THEME_COLORS["bg_dark"], text_color=THEME_COLORS["text_main"],
-            hover_color=THEME_COLORS["bg_card_hover"], command=self.refresh_and_load_data,
+            hover_color=THEME_COLORS["bg_card_hover"], command=self._handle_refresh,
         ).pack(side="right", padx=(0, 8))
+
+        # Filter theo lớp
+        self.class_filter_var = ctk.StringVar(value="Tất cả lớp")
+        self.class_filter = ctk.CTkOptionMenu(
+            toolbar, variable=self.class_filter_var,
+            values=["Tất cả lớp"], width=160, height=38,
+            fg_color=THEME_COLORS["bg_input"],
+            button_color=THEME_COLORS["primary"],
+            button_hover_color=THEME_COLORS["primary_hover"],
+            dropdown_fg_color=THEME_COLORS["bg_card"],
+            dropdown_hover_color=THEME_COLORS["bg_card_hover"],
+            text_color=THEME_COLORS["text_main"],
+            font=(FONT_FAMILY, 13),
+            command=lambda _: self.refresh_and_load_data(),
+        )
+        self.class_filter.pack(side="right", padx=(0, 8))
+
+        ctk.CTkLabel(toolbar, text="Lọc lớp:", font=(FONT_FAMILY, 12, "bold"),
+                     text_color=THEME_COLORS["text_muted"]).pack(side="right", padx=(0, 5))
 
         ctk.CTkLabel(
             toolbar, text="Danh sách toàn bộ buổi học trong hệ thống",
@@ -83,14 +102,35 @@ class SessionHistoryScreen(ctk.CTkFrame):
 
         self.refresh_and_load_data()
 
+    def _handle_refresh(self):
+        self.class_filter_var.set("Tất cả lớp")
+        self.refresh_and_load_data()
+
     def refresh_and_load_data(self):
+        self._load_class_filter()
         self._load_table()
+
+    def _load_class_filter(self):
+        """Tải danh sách lớp cho dropdown filter"""
+        try:
+            classrooms = self.db.get_all_classrooms()
+            options = ["Tất cả lớp"]
+            for cls in classrooms:
+                options.append(cls["class_name"])
+            self.class_filter.configure(values=options)
+        except Exception as e:
+            print(f"[Error] Load class filter: {e}")
 
     def _load_table(self):
         for w in self.table_frame.winfo_children():
             w.destroy()
 
         sessions = self.db.get_all_sessions()
+        class_filter = self.class_filter_var.get()
+
+        # Filter theo lớp
+        if class_filter and class_filter != "Tất cả lớp":
+            sessions = [s for s in sessions if s.get("class_name") == class_filter]
 
         # Stats
         total = len(sessions)
@@ -100,15 +140,15 @@ class SessionHistoryScreen(ctk.CTkFrame):
         self.stat_labels["completed"].configure(text=str(completed))
         self.stat_labels["scheduled"].configure(text=str(scheduled))
 
-        # Header
-        headers = [("ID", 50, 0), ("Tên buổi học", 200, 1), ("Lớp", 120, 0),
-                   ("Ngày", 100, 0), ("Giờ", 110, 0), ("Trạng thái", 90, 0), ("Chi tiết", 70, 0)]
+        # Header — Thêm cột Giảng viên
+        headers = [("ID", 40, 0), ("Tên buổi học", 150, 1), ("Lớp học", 100, 0), ("Giảng viên", 120, 0),
+                   ("Ngày", 90, 0), ("Giờ", 100, 0), ("Trạng thái", 85, 0), ("Chi tiết", 60, 0)]
         hdr = ctk.CTkFrame(self.table_frame, fg_color="transparent")
         hdr.pack(fill="x", pady=(6, 8), padx=5)
         for idx, (title, w, weight) in enumerate(headers):
             hdr.grid_columnconfigure(idx, minsize=w, weight=weight)
             ctk.CTkLabel(hdr, text=title, font=(FONT_FAMILY, 12, "bold"),
-                         text_color=THEME_COLORS["text_muted"], anchor="w").grid(row=0, column=idx, sticky="ew", padx=(0, 10))
+                         text_color=THEME_COLORS["text_muted"], anchor="w").grid(row=0, column=idx, sticky="ew", padx=(0, 8))
 
         if not sessions:
             ctk.CTkLabel(self.table_frame, text="Chưa có buổi học nào trong hệ thống.",
@@ -124,36 +164,45 @@ class SessionHistoryScreen(ctk.CTkFrame):
 
             row = ctk.CTkFrame(self.table_frame, fg_color="transparent")
             row.pack(fill="x", pady=4, padx=5)
-            for idx, (w, weight) in enumerate([(50, 0), (200, 1), (120, 0), (100, 0), (110, 0), (90, 0), (70, 0)]):
+            for idx, (_, w, weight) in enumerate(headers):
                 row.grid_columnconfigure(idx, minsize=w, weight=weight)
 
+            class_name = s.get("class_name") or "-"
+            teacher_name = s.get("teacher_name") or "Chưa rõ"
+
             vals = [
-                (str(sid), THEME_COLORS["text_main"]),
-                (s.get("course_name", ""), THEME_COLORS["text_main"]),
-                (s.get("class_name", "-") or "-", THEME_COLORS["text_muted"]),
-                (s.get("lecture_date", ""), THEME_COLORS["text_muted"]),
-                (f"{s.get('start_time', '')} - {s.get('end_time', '')}", THEME_COLORS["text_muted"]),
-                (status_text, status_color),
+                (str(sid), THEME_COLORS["text_main"], None),
+                (s.get("course_name", ""), THEME_COLORS["text_main"], None),
+                (class_name, THEME_COLORS["primary"], THEME_COLORS["success_bg"]),  # Badge lớp
+                (teacher_name, THEME_COLORS["text_main"], None),
+                (s.get("lecture_date", ""), THEME_COLORS["text_muted"], None),
+                (f"{s.get('start_time', '')} - {s.get('end_time', '')}", THEME_COLORS["text_muted"], None),
+                (status_text, status_color, None),
             ]
-            for idx, (text, color) in enumerate(vals):
-                ctk.CTkLabel(row, text=text, font=(FONT_FAMILY, 13), text_color=color, anchor="w").grid(
-                    row=0, column=idx, sticky="ew", padx=(0, 10))
+            for idx, (text, color, bg) in enumerate(vals):
+                if bg:
+                    lbl = ctk.CTkLabel(row, text=f"  {text}  ", font=(FONT_FAMILY, 12, "bold"),
+                                       text_color=color, fg_color=bg, corner_radius=6, anchor="w")
+                else:
+                    lbl = ctk.CTkLabel(row, text=text, font=(FONT_FAMILY, 13), text_color=color, anchor="w")
+                lbl.grid(row=0, column=idx, sticky="ew" if not bg else "w", padx=(0, 8))
 
             ctk.CTkButton(
                 row, text="Xem", width=50, height=28, font=(FONT_FAMILY, 11),
                 fg_color=THEME_COLORS["primary"], hover_color=THEME_COLORS["primary_hover"],
                 command=lambda _s=s: self._show_detail(_s),
-            ).grid(row=0, column=6, sticky="w")
+            ).grid(row=0, column=7, sticky="w")
 
     def _show_detail(self, session):
-        """Mở cửa sổ chi tiết điểm danh của buổi học"""
+        """Mở cửa sổ chi tiết điểm danh — hiện rõ lớp, GV"""
         sid = session["session_id"]
         title = session.get("course_name", "")
         date = session.get("lecture_date", "")
+        class_name = session.get("class_name") or "-"
 
         detail_window = ctk.CTkToplevel(self)
         detail_window.title(f"Chi tiết: {title}")
-        detail_window.geometry("750x500")
+        detail_window.geometry("780x550")
         detail_window.configure(fg_color=THEME_COLORS["bg_main"])
         detail_window.transient(self.winfo_toplevel())
         detail_window.grab_set()
@@ -192,8 +241,18 @@ class SessionHistoryScreen(ctk.CTkFrame):
                       fg_color=THEME_COLORS["primary"], hover_color=THEME_COLORS["primary_hover"],
                       command=export_excel).pack(side="right")
 
-        ctk.CTkLabel(info_frame, text=f"Thời gian: {date} | ID phiên học: {sid}",
-                     font=(FONT_FAMILY, 13), text_color=THEME_COLORS["text_muted"]).pack(anchor="w", padx=20, pady=(0, 15))
+        # Info row: Lớp + Giảng viên + Thời gian
+        info_detail = ctk.CTkFrame(info_frame, fg_color="transparent")
+        info_detail.pack(fill="x", padx=20, pady=(0, 15))
+
+        teacher_name = session.get("teacher_name") or "Chưa rõ"
+        ctk.CTkLabel(info_detail, text=f"Lớp: {class_name}", font=(FONT_FAMILY, 13, "bold"),
+                     text_color=THEME_COLORS["primary"]).pack(side="left", padx=(0, 15))
+        ctk.CTkLabel(info_detail, text=f"GV: {teacher_name}", font=(FONT_FAMILY, 13, "bold"),
+                     text_color=THEME_COLORS["text_main"]).pack(side="left", padx=(0, 15))
+        ctk.CTkLabel(info_detail,
+                     text=f"Ngày: {date}  |  Giờ: {session.get('start_time', '')} - {session.get('end_time', '')}  |  ID: {sid}",
+                     font=(FONT_FAMILY, 12), text_color=THEME_COLORS["text_muted"]).pack(side="left")
 
         # Bảng điểm danh
         list_card = CustomCard(detail_window)
